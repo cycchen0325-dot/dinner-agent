@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>晚餐救星 AI Agent（Gemini 真實餐廳推薦版）</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Noto Sans TC', sans-serif;
+      background-color: #FFF8F0;
+      color: #4A3525;
+    }
+    .mood-btn.active, .seg-btn.active {
+      background-color: #FF7B3A;
+      color: white;
+      border-color: #FF7B3A;
+      transform: translateY(-1px);
+      box-shadow: 0 4px 12px rgba(255, 123, 58, 0.3);
+    }
+    .card-highlight {
+      ring: 4px solid #FF7B3A;
+      transform: scale(1.03);
+      box-shadow: 0 10px 25px rgba(255, 123, 58, 0.35);
+      border-color: #FF7B3A !important;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-fade-in {
+      animation: fadeIn 0.35s ease-out forwards;
+    }
+  </style>
+</head>
+<body class="min-h-screen pb-16">
+
+  <!-- 頂部導覽列：任意地址 + GPS + API Key 設定 -->
+  <header class="bg-white/85 backdrop-blur-md border-b border-orange-100 sticky top-0 z-20">
+    <div class="max-w-5xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2">
+        <span class="text-2xl">🍱</span>
+        <div>
+          <h1 class="font-black text-lg leading-tight text-orange-600">晚餐救星 AI Agent</h1>
+          <p class="text-xs text-amber-800/70">Gemini 智慧推薦 × 在地餐廳導航</p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+        <!-- 任意地址輸入框 + GPS 定位按鈕 -->
+        <div class="flex items-center gap-1.5 bg-orange-50 border-2 border-orange-200 px-3 py-1.5 rounded-full text-xs flex-1 sm:flex-initial">
+          <span class="font-bold text-orange-700 whitespace-nowrap">📍</span>
+          <input 
+            type="text" 
+            id="origin-input" 
+            value="台北市大安區和平東路二段134號" 
+            placeholder="輸入完整地址或地標..." 
+            class="bg-transparent focus:outline-none w-full sm:w-48 text-orange-950 font-bold"
+          >
+          <button id="gps-btn" title="使用 GPS 精準定位" class="bg-white border border-orange-300 hover:bg-orange-100 text-orange-700 px-2 py-0.5 rounded-full font-bold whitespace-nowrap transition">
+            🎯 定位
+          </button>
+        </div>
+
+        <!-- API Key 設定按鈕 -->
+        <button id="open-key-btn" class="bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold px-3 py-2 rounded-full whitespace-nowrap transition flex items-center gap-1">
+          <span>🔑</span> <span id="key-status-text">設定 API Key</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- API Key 設定小窗 (Modal) -->
+  <div id="key-modal" class="hidden fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl border border-orange-100 animate-fade-in">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="text-lg font-black text-gray-800 flex items-center gap-2">🔑 設定 Gemini API Key</h3>
+        <button id="close-key-btn" class="text-gray-400 hover:text-gray-700 text-xl font-bold">&times;</button>
+      </div>
+      <p class="text-xs text-gray-500 leading-relaxed mb-4">
+        填入你的 Gemini API Key 後，Agent 就會依據你輸入的位置、心情與預算，推薦附近 <b>6 間餐廳</b>。<br>
+        <span class="text-orange-600 font-bold">安全提示：</span>金鑰只會儲存在你的瀏覽器本地端，不會上傳到任何伺服器。
+      </p>
+      <input 
+        type="password" 
+        id="api-key-input" 
+        placeholder="貼上你的 Gemini API Key (AIzaSy...)" 
+        class="w-full border-2 border-orange-200 rounded-2xl px-4 py-2.5 text-sm focus:outline-none focus:border-orange-500 mb-4 font-mono"
+      >
+      <div class="flex gap-2">
+        <button id="clear-key-btn" class="px-4 py-2.5 rounded-xl text-xs font-bold text-gray-500 bg-gray-100 hover:bg-gray-200 transition">清除</button>
+        <button id="save-key-btn" class="flex-1 px-4 py-2.5 rounded-xl text-sm font-black text-white bg-orange-500 hover:bg-orange-600 transition">儲存並啟用</button>
+      </div>
+    </div>
+  </div>
+
+  <main class="max-w-5xl mx-auto px-4 mt-6 space-y-6">
+
+    <!-- 區塊 1：每日心情與條件輸入 -->
+    <section class="bg-white rounded-3xl p-6 shadow-sm border border-orange-100">
+      <h2 class="text-lg font-bold mb-1 flex items-center gap-2">
+        <span>1.</span> 今天心情如何？
+      </h2>
+      <p class="text-xs text-gray-500 mb-4">Agent 會將你的位置、心情、飢餓度與預算打包，透過 Gemini 找出附近適合的餐廳！</p>
+      
+      <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2.5 mb-3" id="mood-group">
+        <button data-mood="stressed" class="mood-btn active border border-orange-200 rounded-2xl py-3 px-2 text-sm font-bold transition-all bg-orange-50/50 hover:bg-orange-100">😫 壓力爆棚</button>
+        <button data-mood="tired" class="mood-btn border border-orange-200 rounded-2xl py-3 px-2 text-sm font-bold transition-all bg-orange-50/50 hover:bg-orange-100">🥱 累到不想動</button>
+        <button data-mood="happy" class="mood-btn border border-orange-200 rounded-2xl py-3 px-2 text-sm font-bold transition-all bg-orange-50/50 hover:bg-orange-100">🥳 想慶祝一下</button>
+        <button data-mood="healthy" class="mood-btn border border-orange-200 rounded-2xl py-3 px-2 text-sm font-bold transition-all bg-orange-50/50 hover:bg-orange-100">🥗 清爽無負擔</button>
+        <button data-mood="broke" class="mood-btn border border-orange-200 rounded-2xl py-3 px-2 text-sm font-bold transition-all bg-orange-50/50 hover:bg-orange-100">💸 月底省錢</button>
+        <button data-mood="other" class="mood-btn border border-orange-200 rounded-2xl py-3 px-2 text-sm font-bold transition-all bg-orange-50/50 hover:bg-orange-100">✍️ 其他心情</button>
+      </div>
+
+      <div id="other-mood-wrapper" class="hidden mb-5 animate-fade-in">
+        <input type="text" id="other-mood-input" placeholder="描述一下你現在的心情，例如：想喝熱湯、很空虛、想吃重口味..." class="w-full bg-orange-50/40 border border-orange-300 rounded-2xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400">
+      </div>
+
+      <!-- 飢餓程度 & 用餐時間 -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4 pt-4 border-t border-orange-100">
+        <div>
+          <label class="block text-sm font-bold mb-2">🍽️ 現在有多餓？</label>
+          <div class="grid grid-cols-3 gap-2" id="hunger-group">
+            <button data-hunger="light" class="seg-btn border border-orange-200 rounded-xl py-2 text-xs font-bold bg-orange-50/50 hover:bg-orange-100 transition">🍪 小餓輕食</button>
+            <button data-hunger="normal" class="seg-btn active border border-orange-200 rounded-xl py-2 text-xs font-bold bg-orange-50/50 hover:bg-orange-100 transition">🍽️ 正常正餐</button>
+            <button data-hunger="starving" class="seg-btn border border-orange-200 rounded-xl py-2 text-xs font-bold bg-orange-50/50 hover:bg-orange-100 transition">🦖 超餓大份量</button>
+          </div>
+        </div>
+        <div>
+          <label class="block text-sm font-bold mb-2">⏱️ 用餐時間充裕嗎？</label>
+          <div class="grid grid-cols-2 gap-2" id="time-group">
+            <button data-time="fast" class="seg-btn border border-orange-200 rounded-xl py-2 text-xs font-bold bg-orange-50/50 hover:bg-orange-100 transition">⚡ 趕時間（30分內快吃）</button>
+            <button data-time="chill" class="seg-btn active border border-orange-200 rounded-xl py-2 text-xs font-bold bg-orange-50/50 hover:bg-orange-100 transition">😌 悠閒吃（慢慢享受）</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 預算與禁忌 -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4 pt-4 mt-4 border-t border-orange-100">
+        <div>
+          <label class="block text-sm font-bold mb-2 flex justify-between">
+            <span>💰 晚餐預算上限</span>
+            <span class="text-orange-600 font-black" id="budget-display">$200</span>
+          </label>
+          <input type="range" id="budget-slider" min="80" max="600" step="10" value="200" class="w-full accent-orange-500 cursor-pointer">
+          <div class="flex justify-between text-[11px] text-gray-400 mt-1">
+            <span>$80 (銅板)</span><span>$300 (小確幸)</span><span>$600 (大餐)</span>
+          </div>
+        </div>
+        <div>
+          <label class="block text-sm font-bold mb-2">🚫 禁忌與偏好設定（自動記憶）</label>
+          <div class="flex flex-wrap gap-2 text-xs" id="dislike-group">
+            <label class="cursor-pointer bg-orange-50 border border-orange-200 px-3 py-1.5 rounded-full flex items-center gap-1.5"><input type="checkbox" value="辣" class="accent-orange-500"> 不吃辣</label>
+            <label class="cursor-pointer bg-orange-50 border border-orange-200 px-3 py-1.5 rounded-full flex items-center gap-1.5"><input type="checkbox" value="香菜" class="accent-orange-500"> 不要香菜</label>
+            <label class="cursor-pointer bg-orange-50 border border-orange-200 px-3 py-1.5 rounded-full flex items-center gap-1.5"><input type="checkbox" value="海鮮" class="accent-orange-500"> 不吃海鮮</label>
+            <label class="cursor-pointer bg-orange-50 border border-orange-200 px-3 py-1.5 rounded-full flex items-center gap-1.5"><input type="checkbox" value="油炸" class="accent-orange-500"> 避開油炸</label>
+            <label class="cursor-pointer bg-orange-50 border border-orange-200 px-3 py-1.5 rounded-full flex items-center gap-1.5"><input type="checkbox" id="other-dislike-check" class="accent-orange-500"> 其他</label>
+            <input type="text" id="other-dislike-input" placeholder="例如：牛肉, 花生" class="hidden w-full sm:w-auto flex-1 min-w-[140px] bg-white border border-orange-300 rounded-full px-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-orange-400">
+          </div>
+        </div>
+      </div>
+
+      <div class="mt-6">
+        <button id="run-agent-btn" class="w-full bg-orange-500 hover:bg-orange-600 text-white font-black py-3.5 rounded-2xl shadow-md shadow-orange-200 transition active:scale-[0.98] flex items-center justify-center gap-2">
+          <span>🤖</span> 啟動 AI Agent（推薦附近 6 間餐廳）
+        </button>
+      </div>
+    </section>
+
+    <!-- 區塊 2：Agent 思考過程 -->
+    <section id="trace-panel" class="hidden bg-slate-900 text-emerald-400 rounded-3xl p-5 shadow-md font-mono text-xs sm:text-sm">
+      <div class="flex items-center justify-between border-b border-slate-700 pb-2 mb-3">
+        <span class="font-bold text-white flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>Agent 決策工作流 (Execution Trace)</span>
+        <span class="text-slate-400 text-xs">Gemini 3.5 Flash-Lite（省額度模式）</span>
+      </div>
+      <div id="trace-logs" class="space-y-2 leading-relaxed"></div>
+    </section>
+
+    <!-- 區塊 3：推薦結果 -->
+    <section id="result-section" class="hidden space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h2 class="text-lg font-bold flex items-center gap-2"><span>🎯</span> <span id="result-heading">推薦結果</span></h2>
+        <button id="lucky-btn" class="bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold text-xs px-4 py-2 rounded-full transition">🎲 隨機抽一間！</button>
+      </div>
+      <div id="cards-container" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+    </section>
+
+    <!-- 區塊 4：偏好記憶庫 -->
+    <section class="bg-white rounded-3xl p-6 shadow-sm border border-orange-100">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-base font-bold flex items-center gap-2"><span>🧠</span> 偏好記憶庫（Feedback Loop）</h2>
+        <button id="clear-history-btn" class="text-xs text-gray-400 hover:text-orange-500 underline">清除記憶</button>
+      </div>
+      <div id="history-list" class="flex flex-wrap gap-2 text-xs text-gray-600"><span class="text-gray-400">目前尚無回饋紀錄</span></div>
+    </section>
+
+  </main>
+
+  <script>
+    // ==========================================
+    // 1. 狀態與 API Key 管理
+    // ==========================================
+    let currentMood = 'stressed';
+    let currentHunger = 'normal';
+    let currentTime = 'chill';
+    let userCoords = null;
+    let bannedFoods = JSON.parse(localStorage.getItem('real_banned_foods') || '[]');
+    let lastRecommendations = [];
+
+    const moodLabels = {
+      stressed: '壓力爆棚', tired: '累到不想動', happy: '心情好想慶祝',
+      healthy: '想吃清爽無負擔', broke: '月底省錢模式', other: '自訂心情'
+    };
+    const hungerLabels = { light: '小餓輕食', normal: '正常正餐', starving: '超餓大份量' };
+    const timeLabels = { fast: '趕時間（30分內快吃）', chill: '悠閒吃（慢慢享受）' };
+
+    // API Key Modal 控制
+    const keyModal = document.getElementById('key-modal');
+    const apiKeyInput = document.getElementById('api-key-input');
+    const keyStatusText = document.getElementById('key-status-text');
+
+    function updateKeyStatus() {
+      const savedKey = localStorage.getItem('gemini_api_key') || '';
+      if (savedKey) {
+        keyStatusText.textContent = '已連接 Gemini';
+        document.getElementById('open-key-btn').classList.replace('bg-slate-800', 'bg-emerald-600');
+      } else {
+        keyStatusText.textContent = '設定 API Key';
+        document.getElementById('open-key-btn').classList.replace('bg-emerald-600', 'bg-slate-800');
+      }
+    }
+
+    document.getElementById('open-key-btn').addEventListener('click', () => {
+      apiKeyInput.value = localStorage.getItem('gemini_api_key') || '';
+      keyModal.classList.remove('hidden');
+    });
+    document.getElementById('close-key-btn').addEventListener('click', () => keyModal.classList.add('hidden'));
+    document.getElementById('save-key-btn').addEventListener('click', () => {
+      const val = apiKeyInput.value.trim();
+      if (val) {
+        localStorage.setItem('gemini_api_key', val);
+        keyModal.classList.add('hidden');
+        updateKeyStatus();
+      } else {
+        alert('請輸入有效的 API Key');
+      }
+    });
+    document.getElementById('clear-key-btn').addEventListener('click', () => {
+      localStorage.removeItem('gemini_api_key');
+      apiKeyInput.value = '';
+      updateKeyStatus();
+    });
+    updateKeyStatus();
+
+    // ==========================================
+    // 2. 地點與 UI 互動綁定
+    // ==========================================
+    const originInput = document.getElementById('origin-input');
+    const gpsBtn = document.getElementById('gps-btn');
+    const savedOrigin = localStorage.getItem('real_origin');
+    if (savedOrigin) originInput.value = savedOrigin;
+
+    gpsBtn.addEventListener('click', () => {
+      if (!navigator.geolocation) return alert('瀏覽器不支援 GPS 定位');
+      gpsBtn.textContent = '⏳ 定位中...';
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          userCoords = { lat: pos.coords.latitude.toFixed(6), lng: pos.coords.longitude.toFixed(6) };
+          originInput.value = `${userCoords.lat}, ${userCoords.lng}`;
+          localStorage.setItem('real_origin', originInput.value);
+          gpsBtn.textContent = '✅ 已定位';
+        },
+        () => {
+          alert('無法取得位置，請允許瀏覽器的位置權限');
+          gpsBtn.textContent = '🎯 定位';
+        },
+        { enableHighAccuracy: true, timeout: 8000 }
+      );
+    });
+    originInput.addEventListener('input', () => {
+      userCoords = null;
+      gpsBtn.textContent = '🎯 定位';
+      localStorage.setItem('real_origin', originInput.value.trim());
+    });
+
+    const otherMoodWrapper = document.getElementById('other-mood-wrapper');
+    const otherMoodInput = document.getElementById('other-mood-input');
+    document.querySelectorAll('.mood-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.mood-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        currentMood = btn.dataset.mood;
+        otherMoodWrapper.classList.toggle('hidden', currentMood !== 'other');
+        if (currentMood === 'other') otherMoodInput.focus();
+      });
+    });
+
+    document.querySelectorAll('#hunger-group .seg-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('#hunger-group .seg-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        currentHunger = btn.dataset.hunger;
+      });
+    });
+
+    document.querySelectorAll('#time-group .seg-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('#time-group .seg-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        currentTime = btn.dataset.time;
+      });
+    });
+
+    const budgetSlider = document.getElementById('budget-slider');
+    const budgetDisplay = document.getElementById('budget-display');
+    budgetSlider.addEventListener('input', (e) => { budgetDisplay.textContent = `$${e.target.value}`; });
+
+    const otherCheck = document.getElementById('other-dislike-check');
+    const otherInput = document.getElementById('other-dislike-input');
+    otherCheck.addEventListener('change', () => otherInput.classList.toggle('hidden', !otherCheck.checked));
+
+    function renderHistory() {
+      const list = document.getElementById('history-list');
+      list.innerHTML = bannedFoods.length === 0
+        ? '<span class="text-gray-400">目前尚無回饋紀錄</span>'
+        : bannedFoods.map(name => `<span class="bg-red-50 text-red-700 border border-red-200 px-3 py-1 rounded-full">已避開：${name}</span>`).join('');
+    }
+    document.getElementById('clear-history-btn').addEventListener('click', () => {
+      bannedFoods = []; localStorage.removeItem('real_banned_foods'); renderHistory();
+    });
+
+    // ==========================================
+    // 3. 呼叫 Gemini API（已移除 google_search，節省額度）
+    // ==========================================
+    const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+    async function callGeminiRealRestaurants(apiKey, payload) {
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+      const prompt = `你是一個專業的台灣在地晚餐決策 AI Agent。
+請根據你的知識，推薦以下地點附近**真實存在、評價良好**的 6 間晚餐餐廳：
+- 地點或座標：${payload.location}
+- 使用者心情：${payload.mood}
+- 飢餓程度：${payload.hunger}
+- 用餐時間：${payload.time}
+- 每人預算上限：新台幣 $${payload.budget} 元（盡量貼近或低於預算）
+- 絕對不可包含的禁忌/過敏原：${payload.dislikes || '無'}
+- 排除曾經按過不喜歡的店家：${payload.banned || '無'}
+
+請**只回傳一個純 JSON 陣列**（不要加 \`\`\`json 標記或多餘文字），每個物件包含以下欄位：
+[
+  {
+    "name": "餐廳真實名稱",
+    "address": "完整或簡短正確地址",
+    "price": 150,
+    "category": "料理類型（如：日式拉麵、台式小吃）",
+    "reason": "為什麼這間店適合現在的心情與預算（約 25 字內）"
+  }
+]`;
+
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: { temperature: 0.4 }
+        })
+      });
+
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData?.error?.message || `HTTP ${res.status}`);
+      }
+
+      const data = await res.json();
+      const rawText = data?.candidates?.[0]?.content?.parts?.map(p => p.text).join('') || '';
+      const jsonMatch = rawText.match(/\[[\s\S]*\]/);
+      if (!jsonMatch) throw new Error('AI 回傳格式解析失敗，請重試一次。');
+      return JSON.parse(jsonMatch[0]);
+    }
+
+    async function runAgent() {
+      const apiKey = localStorage.getItem('gemini_api_key') || '';
+      if (!apiKey) {
+        keyModal.classList.remove('hidden');
+        return;
+      }
+
+      const tracePanel = document.getElementById('trace-panel');
+      const traceLogs = document.getElementById('trace-logs');
+      const resultSection = document.getElementById('result-section');
+      const cardsContainer = document.getElementById('cards-container');
+      const btn = document.getElementById('run-agent-btn');
+
+      const userLocation = originInput.value.trim() || '台北市大安區和平東路二段134號';
+      const budget = parseInt(budgetSlider.value, 10);
+      const moodText = currentMood === 'other'
+        ? (otherMoodInput.value.trim() || '隨便都好')
+        : moodLabels[currentMood];
+
+      const checkedDislikes = Array.from(document.querySelectorAll('#dislike-group input[type="checkbox"]:checked'))
+        .filter(i => i.id !== 'other-dislike-check')
+        .map(i => i.value);
+      if (otherCheck.checked && otherInput.value.trim() !== '') {
+        checkedDislikes.push(...otherInput.value.split(/[,，、\s]+/).filter(Boolean));
+      }
+
+      btn.disabled = true;
+      btn.classList.add('opacity-70');
+      tracePanel.classList.remove('hidden');
+      resultSection.classList.add('hidden');
+      traceLogs.innerHTML = '';
+
+      const addLog = (step, text, isError = false) => {
+        const div = document.createElement('div');
+        div.className = `animate-fade-in ${isError ? 'text-red-400' : ''}`;
+        div.innerHTML = `<span class="text-amber-300 font-bold">[${step}]</span> ${text}`;
+        traceLogs.appendChild(div);
+      };
+
+      addLog('Step 1 · 狀態感知', `位置：「${userLocation}」｜心情：「${moodText}」｜預算上限 $${budget}。`);
+      await sleep(250);
+      addLog('Step 2 · 智慧推薦', `正在透過 Gemini 篩選「${userLocation}」附近符合條件的 6 間餐廳...`);
+
+      try {
+        const restaurants = await callGeminiRealRestaurants(apiKey, {
+          location: userLocation,
+          mood: moodText,
+          hunger: hungerLabels[currentHunger],
+          time: timeLabels[currentTime],
+          budget,
+          dislikes: checkedDislikes.join('、'),
+          banned: bannedFoods.join('、')
+        });
+
+        addLog('Step 3 · 篩選與結構化完成', `成功取得 ${restaurants.length} 間餐廳資料，正在建立 Google Maps 路線連結！`);
+        lastRecommendations = restaurants;
+
+        document.getElementById('result-heading').textContent = `AI 為你找到的 ${restaurants.length} 間推薦餐廳`;
+
+        cardsContainer.innerHTML = restaurants.map((item, idx) => {
+          const destQuery = encodeURIComponent(`${item.name} ${item.address || userLocation}`);
+          const originQuery = encodeURIComponent(userLocation);
+          const mapsUrl = `https://www.google.com/maps/dir/?api=1&origin=${originQuery}&destination=${destQuery}&travelmode=walking`;
+          const priceNum = Number(item.price) || budget;
+          const priceBadge = priceNum <= budget ? '✅ 預算內' : `⚠️ 約 $${priceNum}`;
+
+          return `
+          <div id="food-card-${idx}" class="bg-white rounded-3xl p-5 border-2 border-orange-100 shadow-sm flex flex-col justify-between animate-fade-in">
+            <div>
+              <div class="flex items-center justify-between mb-2">
+                <span class="text-xs font-bold px-2.5 py-1 rounded-full bg-orange-100 text-orange-800">${item.category || '在地推薦'}</span>
+                <span class="text-sm font-black text-orange-600">均價 $${priceNum}</span>
+              </div>
+              <h3 class="text-lg font-black text-gray-800 mb-1">${item.name}</h3>
+              <p class="text-xs text-gray-400 mb-2">📍 ${item.address || userLocation}</p>
+              <div class="flex flex-wrap gap-1.5 mb-2.5">
+                <span class="text-[11px] ${priceNum <= budget ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'} px-2 py-0.5 rounded-full font-medium">${priceBadge}</span>
+              </div>
+              <p class="text-sm text-gray-600 mb-4 leading-relaxed">${item.reason || ''}</p>
+            </div>
+            <div class="space-y-2 pt-3 border-t border-orange-50">
+              <a href="${mapsUrl}" target="_blank" class="block text-center bg-orange-500 hover:bg-orange-600 text-white font-bold text-xs py-2.5 rounded-xl transition">
+                🧭 Google Maps 路線導航
+              </a>
+              <button onclick="dislikeFood('${item.name.replace(/'/g, '')}')" class="w-full text-center text-gray-400 hover:text-red-500 text-xs py-1">👎 下次避開這間</button>
+            </div>
+          </div>`;
+        }).join('');
+
+        resultSection.classList.remove('hidden');
+      } catch (err) {
+        addLog('Error · 執行失敗', `${err.message}（請確認 API Key 是否正確或網路連線正常）`, true);
+      } finally {
+        btn.disabled = false;
+        btn.classList.remove('opacity-70');
+      }
+    }
+
+    window.dislikeFood = function(name) {
+      if (!bannedFoods.includes(name)) {
+        bannedFoods.push(name);
+        localStorage.setItem('real_banned_foods', JSON.stringify(bannedFoods));
+        renderHistory();
+      }
+      runAgent();
+    };
+
+    document.getElementById('lucky-btn').addEventListener('click', async () => {
+      const count = lastRecommendations.length;
+      if (count === 0) return;
+      const cards = Array.from({ length: count }, (_, i) => document.getElementById(`food-card-${i}`));
+      for (let i = 0; i < 10; i++) {
+        cards.forEach(c => c && c.classList.remove('card-highlight'));
+        if (cards[i % count]) cards[i % count].classList.add('card-highlight');
+        await sleep(100);
+      }
+      const winner = Math.floor(Math.random() * count);
+      cards.forEach(c => c && c.classList.remove('card-highlight'));
+      if (cards[winner]) {
+        cards[winner].classList.add('card-highlight');
+        cards[winner].scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    });
+
+    document.getElementById('run-agent-btn').addEventListener('click', runAgent);
+    renderHistory();
+  </script>
+</body>
+</html>
